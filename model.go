@@ -228,10 +228,10 @@ func listEnvs(myPisDir, agent string) []string {
 const exampleModelTOML = `# model_minicpm5.toml —— 模型库示例（一个文件只放一个模型）
 # 文件名必须是 model_*.toml；所有字段见 pi_loc_env_wizard/README.md
 provider = "openbmb"
-id = "MiniCPM5-2B"
-name = "MiniCPM5 2B"
+id = "MiniCPM5-15B-A2.5B"
+name = "MiniCPM5-15B"
 baseUrl = "https://api.modelbest.cn/v1"
-apiKey = "sk-live-o8_9kIV1Ntoqtw4tN1cNtG0kA_-MwHtdCZNbJ3Tan9c"
+apiKey = "xxxxxxxxxxxxx"
 api = "openai-completions"
 reasoning = true
 input = ["text"]
