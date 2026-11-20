@@ -1,8 +1,19 @@
 # pi_loc_env_wizard —— my-pis 统一管理向导
 
-以 `my-pis/` 为根目录统一管理多个 **pi / oh-my-pi** 启动环境。运行向导之初先**二选一**
-agent 类型（`pi` 或 `oh-my-pi`），本次会话固定；环境分别归档在 `my-pis/.pi\` 与 `my-pis/.omp\` 下。
-纯 Go 标准库实现，生成是纯静态的，与向导运行平台无关（可在 Linux 上生成 Windows 产物）。
+为方便在 **pi / oh-my-pi** 中使用 **openbmb** 模型而写：以 `my-pis/` 为根目录统一管理多个
+启动环境，运行向导之初先**二选一** agent 类型（`pi` 或 `oh-my-pi`），本次会话固定；
+环境分别归档在 `my-pis/.pi\` 与 `my-pis/.omp\` 下。要接入其他模型，在 `my-pis/models/`
+下增加对应的 `model_*.toml` 配置即可（格式见下文）。纯 Go 标准库实现，生成是纯静态的，
+与向导运行平台无关（可在 Linux 上生成 Windows 产物）。
+
+## 前置条件
+
+使用前需先安装 pi 或 oh-my-pi（按向导启动时的选择安装其一）：
+
+```bash
+npm i -g @earendil-works/pi-coding-agent    # pi（bun install -g 亦可）
+npm i -g @oh-my-pi/pi-coding-agent          # oh-my-pi，命令为 omp（bun install -g 亦可）
+```
 
 ## 使用
 
@@ -16,9 +27,8 @@ pi-loc-env-wizard my-pis      rem 运行；目录不存在会自动创建
 3. 新建: 输入环境名 → 从共享库选模型（`1,3-4` 区间写法）→ 选缺省模型 → 选平台
    → 生成 `<.pi|.omp>\<环境>\{win,mac,linux}\`
 
-把 `<环境>\<平台>\` 整个目录拷到目标机器，运行其中的脚本即可。前置条件: 目标机器已安装
-对应工具并在 PATH 中（`bun install -g @earendil-works/pi-coding-agent` 或
-`bun install -g @oh-my-pi/pi-coding-agent`）。
+把 `<环境>\<平台>\` 整个目录拷到目标机器，运行其中的脚本即可（目标机器同样需已安装
+对应工具，见前置条件）。
 
 ## 目录布局
 
