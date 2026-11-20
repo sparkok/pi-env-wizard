@@ -24,18 +24,28 @@ my-pis\                        统一管理根目录（向导的运行参数，�
 ├── models\                    共享模型库（所有环境共用，唯一模型来源，两类 agent 通用）
 │   ├── model_minicpm5.toml    一个文件一个模型，含 apiKey
 │   └── model_*.toml
-└── test-15b\                  一个启动工程（名字任意：字母/数字/-/_/.）
-    ├── .pi-setup\             该环境的配置信息
-    │   ├── setup.toml         环境定义：agent / name / default / models / platforms
-    │   └── models\            本次生成所用模型定义的快照（记录用途，不回读）
-    ├── win\                   Windows 产物：runpi.cmd 或 runomp.cmd + 配置目录 + README.txt
-    ├── mac\                   macOS 产物：runpi.sh  或 runomp.sh  + 配置目录 + README.txt
-    └── linux\                 Linux 产物：runpi.sh  或 runomp.sh  + 配置目录 + README.txt
+├── .pi\                       pi 环境工程根目录（与 pi 全局配置目录约定对应）
+│   └── test-15b\              一个 pi 启动工程（名字任意：字母/数字/-/_/.）
+│       ├── .pi-setup\         该环境的配置信息
+│       │   ├── setup.toml     环境定义：agent / name / default / models / platforms
+│       │   └── models\        本次生成所用模型定义的快照（记录用途，不回读）
+│       ├── win\               Windows 产物：runpi.cmd + .pi-agent\ + README.txt
+│       ├── mac\               macOS 产物：runpi.sh  + .pi-agent\ + README.txt
+│       └── linux\             Linux 产物：runpi.sh  + .pi-agent\ + README.txt
+└── .omp\                      oh-my-pi 环境工程根目录（与 omp 全局配置目录约定对应）
+    └── test-omp\              一个 omp 启动工程
+        ├── .pi-setup\         同上（setup.toml 里 agent = "omp"）
+        ├── win\               Windows 产物：runomp.cmd + .omp-agent\ + README.txt
+        ├── mac\               macOS 产物：runomp.sh  + .omp-agent\ + README.txt
+        └── linux\             Linux 产物：runomp.sh  + .omp-agent\ + README.txt
 ```
 
 pi 类型产物内是 `.pi-agent\{models.json,settings.json}`；oh-my-pi 类型产物内是
-`.omp-agent\{models.yml,config.yml}`。同一 my-pis 根目录下可以并存两种类型的工程，
-向导会话按启动时的选择只列出/打开对应类型。
+`.omp-agent\{models.yml,config.yml}`。同一 my-pis 根目录下可以并存两种类型的工程
+（分居 `.pi\` 与 `.omp\`），向导会话按启动时的选择只列出/打开对应类型。
+
+> 迁移说明：旧版本把环境工程直接放在 my-pis 根目录下；新版按类型归档到 `.pi\` / `.omp\`。
+> 旧工程手动挪进对应根目录即可（setup.toml 无需改动，无 agent 字段的按 pi 处理）。
 
 ## 向导流程
 
@@ -43,15 +53,15 @@ pi 类型产物内是 `.pi-agent\{models.json,settings.json}`；oh-my-pi 类型�
 pi_loc_env_wizard [my-pis目录]      # 缺省当前目录；根目录不存在会自动创建
 
 选择 agent（二选一，本次会话固定）:
-  1) pi        命令 pi   产物配置 .pi-agent   (@earendil-works/pi-coding-agent)
-  2) oh-my-pi  命令 omp  产物配置 .omp-agent  (@oh-my-pi/pi-coding-agent)
+  1) pi        命令 pi   环境目录 .pi\   产物配置 .pi-agent   (@earendil-works/pi-coding-agent)
+  2) oh-my-pi  命令 omp  环境目录 .omp\  产物配置 .omp-agent  (@oh-my-pi/pi-coding-agent)
 
 主菜单: 1) 新建环境   2) 打开环境   3) 列出环境   q) 退出
-        （只列出/打开本次所选类型的工程）
+        （只列出/打开本次所选类型 .pi\ 或 .omp\ 下的工程）
 
 新建: 输入环境名(如 test-15b) → 从 my-pis/models/ 选模型(序号/区间,如 1,3-4)
       → 选缺省模型 → 选目标平台(win/linux/mac, 可多选)
-      → 生成 <环境>/{win,mac,linux}/ → 保存 .pi-setup/setup.toml + 模型快照
+      → 生成 <.pi或.omp>\<环境>\{win,mac,linux}/ → 保存 .pi-setup/setup.toml + 模型快照
 
 打开: 列出该类型所有环境 → 选择 → 显示配置信息(引用失效会警告)
       → 可重选模型/缺省模型 → 指定目标平台(回车=上次) → 重新生成并更新 setup.toml
@@ -97,10 +107,12 @@ maxTokens = 8192                            # 可选，缺省 8192
 因此：**这样运行的工具只影响脚本所在目录，不影响全局 `~/.pi/agent`、`~/.omp/agent`、
 系统环境变量，也不影响其他场合使用的 pi / omp**；退出后无任何残留。
 
-编码说明：生成的 `runpi.cmd` / `runomp.cmd` 为 UTF-8 编码，第二行 `chcp 65001 >nul`
-会先把控制台切到 UTF-8 代码页再解析后面的中文（中文系统 cmd 默认 GBK，不加这行
-注释和标题会乱码）。因此**前两行 `@echo off` / `chcp 65001` 保持纯 ASCII，
-编辑时不要引入中文或 BOM**。
+编码说明：生成的 `runpi.cmd` / `runomp.cmd` **全文纯 ASCII**（注释为英文）——实测
+中文系统 cmd 下批处理中途 `chcp 65001` 切换代码页会让 cmd 行解析错位，把中文注释行
+拆成碎片当命令执行（报 `'...目录...' is not recognized` 之类的乱码错误），所以 .cmd
+里不放任何中文；`chcp 65001` 保留，仅用于让 pi/omp 自身的 UTF-8 输出在控制台正常显示。
+中文注释放在 `.sh` 与 `README.txt`（bash 按字节读取、现代记事本默认 UTF-8，均安全）。
+另请保持模型 provider/id 为 ASCII。
 
 ## oh-my-pi 产物配置格式（向导自动生成，一般无需手改）
 
@@ -154,6 +166,6 @@ GOOS=darwin GOARCH=arm64 go build -o pi-loc-env-wizard-macos-arm64 .
 
 ```bash
 ~/bin/pi-loc-env-wizard ~/my-pis        # 选 oh-my-pi → 新建环境 test-15b → 选模型 → 平台选 win
-# 得到 ~/my-pis/test-15b/win/{runomp.cmd, .omp-agent/, README.txt}
+# 得到 ~/my-pis/.omp/test-15b/win/{runomp.cmd, .omp-agent/, README.txt}
 # 把整个 win/ 目录拷到 Windows 机器任意位置，运行 runomp.cmd 即可
 ```

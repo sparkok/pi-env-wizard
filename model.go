@@ -1,7 +1,7 @@
 package main
 
-// 模型库（my-pis/models/model_*.toml，一个文件一个模型）
-// 与环境定义（my-pis/<name>/.pi-setup/setup.toml）
+// 模型库（my-pis/models/model_*.toml，一个文件一个模型，两类 agent 共享）
+// 与环境定义（my-pis/.pi/<name>/ 或 my-pis/.omp/<name>/ 下的 .pi-setup/setup.toml）
 
 import (
 	"fmt"
@@ -20,13 +20,14 @@ type AgentDef struct {
 	AgentDirName string // 产物内的隔离配置目录: .pi-agent / .omp-agent
 	ScriptBase   string // 启动脚本名前缀: runpi / runomp
 	GlobalDir    string // 该工具的全局默认配置目录（README 隔离保证里用）
+	EnvRootName  string // my-pis 下该类型环境工程的根目录名: .pi / .omp（与其全局配置目录约定对应）
 }
 
 var agentDefs = map[string]AgentDef{
 	"pi": {Key: "pi", Label: "pi", Cmd: "pi", Package: "@earendil-works/pi-coding-agent",
-		AgentDirName: ".pi-agent", ScriptBase: "runpi", GlobalDir: "~/.pi/agent"},
+		AgentDirName: ".pi-agent", ScriptBase: "runpi", GlobalDir: "~/.pi/agent", EnvRootName: ".pi"},
 	"omp": {Key: "omp", Label: "oh-my-pi", Cmd: "omp", Package: "@oh-my-pi/pi-coding-agent",
-		AgentDirName: ".omp-agent", ScriptBase: "runomp", GlobalDir: "~/.omp/agent"},
+		AgentDirName: ".omp-agent", ScriptBase: "runomp", GlobalDir: "~/.omp/agent", EnvRootName: ".omp"},
 }
 
 // agentOrder 固定展示/遍历顺序（map 遍历无序）
@@ -37,6 +38,11 @@ func agentDef(key string) AgentDef {
 		return d
 	}
 	return agentDefs["pi"] // 旧 setup.toml 没有 agent 字段时按 pi 处理
+}
+
+// envRoot 某类 agent 的环境工程根目录：pi → <myPisDir>/.pi，oh-my-pi → <myPisDir>/.omp
+func envRoot(myPisDir, agent string) string {
+	return filepath.Join(myPisDir, agentDef(agent).EnvRootName)
 }
 
 // Model 对应一份 model_*.toml
@@ -192,19 +198,19 @@ func saveSnapshot(envDir string, chosen []Model) error {
 	return nil
 }
 
-// listEnvs 列出 my-pis 下属于指定 agent 类型的环境工程
+// listEnvs 列出某类 agent 环境根目录（<myPisDir>/.pi 或 .omp）下的全部环境工程
 // （读取各工程的 .pi-setup/setup.toml，agent 字段须与本次会话的选择一致）
 func listEnvs(myPisDir, agent string) []string {
-	entries, err := os.ReadDir(myPisDir)
+	entries, err := os.ReadDir(envRoot(myPisDir, agent))
 	if err != nil {
 		return nil
 	}
 	var envs []string
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == modelsDirName {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		envDir := filepath.Join(myPisDir, e.Name())
+		envDir := filepath.Join(envRoot(myPisDir, agent), e.Name())
 		if _, err := os.Stat(setupPath(envDir)); err != nil {
 			continue
 		}

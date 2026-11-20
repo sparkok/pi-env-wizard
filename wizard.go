@@ -2,11 +2,15 @@ package main
 
 // 交互式向导：以 my-pis 为根目录统一管理多个 pi / oh-my-pi 启动环境。
 // 启动之初先二选一 agent 类型（pi / oh-my-pi），本次会话固定；
+// 环境按类型归类到对应根目录（与其全局配置目录约定对应）:
 //   my-pis/
 //   ├── models/           共享模型库 (model_*.toml，两类 agent 通用)
-//   └── <env>/            一个启动工程（如 test-15b，.pi-setup/setup.toml 里记录 agent 类型）
-//       ├── .pi-setup/    该环境的配置信息 (setup.toml + 模型快照)
-//       └── {win,mac,linux}/  各平台一键运行产物（pi → runpi*+.pi-agent，omp → runomp*+.omp-agent）
+//   ├── .pi/              pi 环境工程根目录
+//   │   └── <env>/        一个 pi 启动工程（如 test-15b）
+//   │       ├── .pi-setup/    该环境的配置信息 (setup.toml + 模型快照)
+//   │       └── {win,mac,linux}/  各平台一键运行产物（runpi* + .pi-agent）
+//   └── .omp/             oh-my-pi 环境工程根目录
+//       └── <env>/        一个 omp 启动工程（产物 runomp* + .omp-agent）
 
 import (
 	"bufio"
@@ -191,14 +195,14 @@ func validEnvName(s string) bool {
 	return true
 }
 
-func askEnvName(myPisDir string) string {
+func askEnvName(myPisDir, agent string) string {
 	for {
 		name := ask("环境名称(如 test-15b): ")
 		if !validEnvName(name) {
 			fmt.Println("  (只允许字母/数字/-/_/.)")
 			continue
 		}
-		if _, err := os.Stat(setupPath(filepath.Join(myPisDir, name))); err == nil {
+		if _, err := os.Stat(setupPath(filepath.Join(envRoot(myPisDir, agent), name))); err == nil {
 			if !yesNo(fmt.Sprintf("%s 已存在环境定义，覆盖其配置与产物? (y/N): ", name), false) {
 				continue
 			}
@@ -217,7 +221,13 @@ func doGenerate(myPisDir, envName string, chosen []Model, proj *Project) {
 	for _, m := range chosen {
 		proj.Models = append(proj.Models, m.Full())
 	}
-	envDir := filepath.Join(myPisDir, envName)
+	// 环境按类型归类: pi → <my-pis>/.pi/<name>，oh-my-pi → <my-pis>/.omp/<name>
+	envDir := envRoot(myPisDir, proj.Agent)
+	if err := os.MkdirAll(envDir, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "[向导] 错误: 无法创建环境根目录 %s: %v\n", filepath.ToSlash(envDir), err)
+		return
+	}
+	envDir = filepath.Join(envDir, envName)
 	if err := saveSnapshot(envDir, chosen); err != nil {
 		fmt.Fprintf(os.Stderr, "[向导] 警告: 模型快照写入失败: %v\n", err)
 	}
@@ -279,10 +289,12 @@ func chooseAgent() string {
 func printEnvList(myPisDir string, agent string) []string {
 	envs := listEnvs(myPisDir, agent)
 	if len(envs) == 0 {
-		fmt.Printf("\n(还没有 %s 类型的环境工程——主菜单选 1 新建)\n", agentDef(agent).Label)
+		fmt.Printf("\n(%s 下还没有环境工程——主菜单选 1 新建)\n",
+			filepath.ToSlash(envRoot(myPisDir, agent)))
 		return nil
 	}
-	fmt.Printf("\n环境工程 (%s):\n", agentDef(agent).Label)
+	fmt.Printf("\n环境工程 (%s, 位于 %s):\n",
+		agentDef(agent).Label, filepath.ToSlash(envRoot(myPisDir, agent)))
 	for i, e := range envs {
 		fmt.Printf("  %d) %s\n", i+1, e)
 	}
@@ -290,7 +302,7 @@ func printEnvList(myPisDir string, agent string) []string {
 }
 
 func flowNew(myPisDir string, agent string) {
-	name := askEnvName(myPisDir)
+	name := askEnvName(myPisDir, agent)
 	lib := ensureLibrary(myPisDir)
 	if len(lib) == 0 {
 		fmt.Println("[向导] 没有可用模型，返回主菜单。")
@@ -318,7 +330,7 @@ func flowOpen(myPisDir string, agent string) {
 		}
 		fmt.Println("  (无效序号，请重输)")
 	}
-	envDir := filepath.Join(myPisDir, envName)
+	envDir := filepath.Join(envRoot(myPisDir, agent), envName)
 	proj, err := loadSetup(envDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[向导] 错误: 读取 %s 失败: %v\n", setupPath(envDir), err)
@@ -376,7 +388,8 @@ func runWizard(myPisDir string) {
 	fmt.Printf("\n[向导] 本次会话只管理 %s 环境；如需另一类型，退出后重新运行向导再选。\n", a.Label)
 	for {
 		fmt.Printf("\nmy-pis 根目录: %s   agent: %s\n", filepath.ToSlash(myPisDir), a.Label)
-		fmt.Printf("  1) 新建环境 (my-pis 下创建一个 %s 启动工程)\n", a.Cmd)
+		fmt.Printf("环境工程目录: %s\n", filepath.ToSlash(envRoot(myPisDir, agent)))
+		fmt.Printf("  1) 新建环境 (在 %s\\ 下创建一个 %s 启动工程)\n", a.EnvRootName, a.Cmd)
 		fmt.Println("  2) 打开环境 (编辑已有工程并重新生成)")
 		fmt.Println("  3) 列出环境")
 		fmt.Println("  q) 退出")
