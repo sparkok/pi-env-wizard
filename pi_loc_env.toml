@@ -1,0 +1,5 @@
+# pi_loc_env.toml —— 由 pi_loc_env_wizard 写入，保存环境定义供下次打开编辑
+# models 引用 models/ 目录下 model_*.toml 里的 provider/id，不复制模型内容
+default = "openbmb/MiniCPM5-15B-A2.5B"
+models = ["openbmb/MiniCPM5-15B-A2.5B"]
+platforms = ["win"]
