@@ -1,10 +1,15 @@
-# pi_loc_env_wizard —— my-pis 统一管理向导
+# pi_loc_env_wizard —— pi / oh-my-pi × 面壁小模型 快速集成向导
 
-为方便在 **pi / oh-my-pi** 中使用 **openbmb** 模型而写：以 `my-pis/` 为根目录统一管理多个
-启动环境，运行向导之初先**二选一** agent 类型（`pi` 或 `oh-my-pi`），本次会话固定；
-环境分别归档在 `my-pis/.pi\` 与 `my-pis/.omp\` 下。要接入其他模型，在 `my-pis/models/`
-下增加对应的 `model_*.toml` 配置即可（格式见下文）。纯 Go 标准库实现，生成是纯静态的，
-与向导运行平台无关（可在 Linux 上生成 Windows 产物）。
+这个工程只为做一件事：**快速建立 pi / oh-my-pi 与面壁（openbmb / MiniCPM）小模型的集成环境**。
+
+它在本地建立了一个"虚拟目录"——脚本旁独立的 `.pi-agent\` / `.omp-agent\` 配置目录，
+运行时通过 `PI_CODING_AGENT_DIR` 把工具"钉"在里面：工具只认这份配置，**不影响 pi /
+oh-my-pi 的之前配置**（不读写全局 `~/.pi/agent`、`~/.omp/agent`，不改系统环境变量，
+退出无残留），在哪个目录启动就在哪个目录干活。
+
+向导启动之初先**二选一** agent 类型（`pi` 或 `oh-my-pi`），本次会话固定；环境分别归档在
+`my-pis\.pi\` 与 `my-pis\.omp\` 下。纯 Go 标准库实现，生成是纯静态的，与向导运行平台无关
+（可在 Linux 上生成 Windows 产物）。
 
 ## 前置条件
 
@@ -22,31 +27,41 @@ build.cmd                     rem 构建: pi-loc-env-wizard.exe + pi-loc-env-wiz
 pi-loc-env-wizard my-pis      rem 运行；目录不存在会自动创建
 ```
 
-1. 启动后二选一: `1) pi` 或 `2) oh-my-pi`（要操作另一类型，退出重进再选）
-2. 主菜单: `1) 新建环境` `2) 打开环境`（可重选模型/平台后重新生成）`3) 列出环境` `q) 退出`
-3. 新建: 输入环境名 → 从共享库选模型（`1,3-4` 区间写法）→ 选缺省模型 → 选平台
-   → 生成 `<.pi|.omp>\<环境>\{win,mac,linux}\`
+主菜单: `1) 新建环境` `2) 打开环境`（可重选模型/平台后重新生成）`3) 列出环境` `q) 退出`。
+新建即: 输入环境名 → 从共享库选模型 → 选缺省模型 → 选平台 → 生成产物。
 
-把 `<环境>\<平台>\` 整个目录拷到目标机器，运行其中的脚本即可（目标机器同样需已安装
-对应工具，见前置条件）。
+## 例子
 
-## 目录布局
+以 oh-my-pi + MiniCPM5-15B 为例，完整走一遍：
 
 ```
-my-pis\
-├── models\                共享模型库（唯一模型来源，两类 agent 通用）
-├── .pi\<环境>\            pi 环境: runpi.cmd/sh + runpi-loc.* + .pi-agent\ + README.txt
-└── .omp\<环境>\           oh-my-pi 环境: runomp.cmd/sh + runomp-loc.* + .omp-agent\ + README.txt
-
-<环境>\.pi-setup\setup.toml   环境定义: agent / name / default / models / platforms（下次打开编辑用）
-<环境>\{win,mac,linux}\       各平台产物，整个目录拷走即用
+$ pi-loc-env-wizard my-pis        # my-pis 不存在会自动创建
+选择 agent: 2                     # oh-my-pi（命令 omp）
+主菜单选 1 新建环境
+环境名称: mini-15b
+共享库为空 → 自动生成示例 models/model_minicpm5.toml，把 apiKey 改成你的
+选择模型: 1                       # openbmb/MiniCPM5-15B-A2.5B
+选择平台: 1                       # win
 ```
 
-旧版本把环境直接放在 my-pis 根目录下，手动挪进 `.pi\` 或 `.omp\` 即可，setup.toml 不用改。
+得到：
+
+```
+my-pis\.omp\mini-15b\win\
+├── runomp.cmd          一键运行: 预置缺省模型，其余参数透传
+├── runomp-loc.cmd      纯隔离启动: 不预置模型，omp 的参数/子命令原样透传
+├── .omp-agent\         ← 虚拟目录（本环境的全部配置与会话都在这里）
+│   ├── models.yml      面壁 provider + 模型定义
+│   └── config.yml      缺省模型角色 openbmb/MiniCPM5-15B-A2.5B
+└── README.txt
+```
+
+把整个 `win\` 拷到 Windows 机器任意目录，运行 `runomp.cmd` 即进入交互 TUI，
+缺省模型 openbmb/MiniCPM5-15B-A2.5B；该目录之外的 omp / pi 一切照旧。
 
 ## model_*.toml —— 共享模型库（一个文件一个模型，两类 agent 通用）
 
-例 `models/model_minicpm5.toml`:
+例 `models/model_minicpm5.toml`（向导在共享库为空时会自动生成此示例）：
 
 ```toml
 # model_minicpm5.toml —— 模型库示例（一个文件只放一个模型）
@@ -66,6 +81,7 @@ maxTokens = 8192
 `provider` / `id` / `baseUrl` 必填；`name` 缺省同 `id`；`api` 缺省 `openai-completions`；
 `reasoning` 缺省 false；`input` 缺省 `["text"]`（图多模态 `["text","image"]`）；
 `contextWindow` 缺省 128000；`maxTokens` 缺省 8192。`apiKey` 填明文实际值，本地服务可留空。
+**要接入其他模型，在 `models\` 下再增加一份 `model_*.toml` 即可**，向导里就能多选。
 
 ## 生成的启动脚本（每个平台两个，任选）
 
@@ -73,10 +89,6 @@ maxTokens = 8192
 |---|---|---|
 | `runpi` / `runomp` | 预置 `--model <缺省模型> --models "..."`，其余参数透传 | 日常对话 / TUI / `-p` 问答 |
 | `runpi-loc` / `runomp-loc` | 只设隔离路径，不预置模型，参数与子命令原样透传 | `pi config`、`omp models` 等子命令形态 |
-
-隔离机制: `PI_CODING_AGENT_DIR` 钉在脚本旁的 `.pi-agent\`（pi）/ `.omp-agent\`（omp），
-进程内 unset 12 个其他 provider 的 API key 环境变量。只影响本目录，不碰全局
-`~/.pi/agent`、`~/.omp/agent` 和系统环境变量，退出无残留。
 
 pi / omp 产物差异: 配置为 `.pi-agent\{models.json,settings.json}`（JSON）/ 
 `.omp-agent\{models.yml,config.yml}`（YAML）；`--models` 参数 pi 用 glob（`"openbmb/*"`）、

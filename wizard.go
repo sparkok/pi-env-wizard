@@ -256,7 +256,7 @@ func ensureLibrary(myPisDir string) []Model {
 		return lib
 	}
 	fmt.Println("\nmy-pis/models/ 下没有可用模型（需要 model_*.toml，一个文件一个模型）。")
-	if yesNo("生成示例 model_minicpm5.toml (openbmb/MiniCPM5-2B)? (Y/n): ", true) {
+	if yesNo("生成示例 model_minicpm5.toml (openbmb/MiniCPM5-15B-A2.5B)? (Y/n): ", true) {
 		if err := writeExampleModel(myPisDir); err != nil {
 			fmt.Fprintf(os.Stderr, "[向导] 错误: 无法写入示例: %v\n", err)
 			return nil
