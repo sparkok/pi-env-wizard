@@ -11,6 +11,34 @@ import (
 	"strings"
 )
 
+// AgentDef 描述向导支持的 agent 类型（启动时二选一，只能 pi 或 oh-my-pi）
+type AgentDef struct {
+	Key          string // setup.toml 里保存的标识: pi / omp
+	Label        string // 展示名: pi / oh-my-pi
+	Cmd          string // 启动命令: pi / omp
+	Package      string // npm 包名（README 前置条件里用）
+	AgentDirName string // 产物内的隔离配置目录: .pi-agent / .omp-agent
+	ScriptBase   string // 启动脚本名前缀: runpi / runomp
+	GlobalDir    string // 该工具的全局默认配置目录（README 隔离保证里用）
+}
+
+var agentDefs = map[string]AgentDef{
+	"pi": {Key: "pi", Label: "pi", Cmd: "pi", Package: "@earendil-works/pi-coding-agent",
+		AgentDirName: ".pi-agent", ScriptBase: "runpi", GlobalDir: "~/.pi/agent"},
+	"omp": {Key: "omp", Label: "oh-my-pi", Cmd: "omp", Package: "@oh-my-pi/pi-coding-agent",
+		AgentDirName: ".omp-agent", ScriptBase: "runomp", GlobalDir: "~/.omp/agent"},
+}
+
+// agentOrder 固定展示/遍历顺序（map 遍历无序）
+var agentOrder = []string{"pi", "omp"}
+
+func agentDef(key string) AgentDef {
+	if d, ok := agentDefs[key]; ok {
+		return d
+	}
+	return agentDefs["pi"] // 旧 setup.toml 没有 agent 字段时按 pi 处理
+}
+
 // Model 对应一份 model_*.toml
 type Model struct {
 	Provider      string
@@ -29,7 +57,7 @@ type Model struct {
 func (m Model) Full() string { return m.Provider + "/" + m.ID }
 
 const (
-	modelsDirName = "models"  // my-pis 下的共享模型库
+	modelsDirName = "models"    // my-pis 下的共享模型库
 	setupDirName  = ".pi-setup" // 每个环境工程内保存配置信息的目录
 	setupFile     = "setup.toml"
 )
@@ -94,6 +122,7 @@ func loadModelLibrary(myPisDir string) []Model {
 // Project 是一个环境工程的配置信息（.pi-setup/setup.toml）
 type Project struct {
 	Name      string   // 环境名（= 工程目录名，如 test-15b）
+	Agent     string   // agent 类型（二选一）: pi / omp
 	Default   string   // 缺省模型 "provider/id"
 	Models    []string // 纳入的模型 "provider/id"（引用共享库，不复制内容）
 	Platforms []string // 已生成/要生成的目标平台: win / linux / mac
@@ -111,9 +140,13 @@ func loadSetup(envDir string) (*Project, error) {
 	m := parseTOML(data)
 	p := &Project{
 		Name:      filepath.Base(envDir),
+		Agent:     tStr(m, "agent"),
 		Default:   tStr(m, "default"),
 		Models:    tArr(m, "models"),
 		Platforms: tArr(m, "platforms"),
+	}
+	if p.Agent == "" {
+		p.Agent = "pi" // 旧版 setup.toml 没有 agent 字段，按 pi 处理
 	}
 	if p.Default == "" && len(p.Models) > 0 {
 		p.Default = p.Models[0]
@@ -127,7 +160,9 @@ func saveSetup(envDir string, p *Project) error {
 	}
 	var b strings.Builder
 	b.WriteString("# setup.toml —— 由 pi_loc_env_wizard 写入，保存该 pi 环境的配置信息\n")
+	b.WriteString("# agent 为二选一的 agent 类型: pi / omp（oh-my-pi）\n")
 	b.WriteString("# models 引用 <my-pis>/models/ 共享库里的 provider/id，不复制模型内容\n")
+	fmt.Fprintf(&b, "%s\n", renderTOMLKV("agent", p.Agent))
 	fmt.Fprintf(&b, "%s\n", renderTOMLKV("name", p.Name))
 	fmt.Fprintf(&b, "%s\n", renderTOMLKV("default", p.Default))
 	fmt.Fprintf(&b, "%s\n", renderTOMLKV("models", p.Models))
@@ -157,8 +192,9 @@ func saveSnapshot(envDir string, chosen []Model) error {
 	return nil
 }
 
-// listEnvs 列出 my-pis 下所有包含 .pi-setup/setup.toml 的环境工程
-func listEnvs(myPisDir string) []string {
+// listEnvs 列出 my-pis 下属于指定 agent 类型的环境工程
+// （读取各工程的 .pi-setup/setup.toml，agent 字段须与本次会话的选择一致）
+func listEnvs(myPisDir, agent string) []string {
 	entries, err := os.ReadDir(myPisDir)
 	if err != nil {
 		return nil
@@ -168,9 +204,15 @@ func listEnvs(myPisDir string) []string {
 		if !e.IsDir() || e.Name() == modelsDirName {
 			continue
 		}
-		if _, err := os.Stat(setupPath(filepath.Join(myPisDir, e.Name()))); err == nil {
-			envs = append(envs, e.Name())
+		envDir := filepath.Join(myPisDir, e.Name())
+		if _, err := os.Stat(setupPath(envDir)); err != nil {
+			continue
 		}
+		p, err := loadSetup(envDir)
+		if err != nil || p.Agent != agent {
+			continue
+		}
+		envs = append(envs, e.Name())
 	}
 	sort.Strings(envs)
 	return envs

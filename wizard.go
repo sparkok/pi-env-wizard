@@ -1,11 +1,12 @@
 package main
 
-// 交互式向导：以 my-pis 为根目录统一管理多个 pi 启动环境。
+// 交互式向导：以 my-pis 为根目录统一管理多个 pi / oh-my-pi 启动环境。
+// 启动之初先二选一 agent 类型（pi / oh-my-pi），本次会话固定；
 //   my-pis/
-//   ├── models/           共享模型库 (model_*.toml)
-//   └── <env>/            一个 pi 启动工程（如 test-15b）
+//   ├── models/           共享模型库 (model_*.toml，两类 agent 通用)
+//   └── <env>/            一个启动工程（如 test-15b，.pi-setup/setup.toml 里记录 agent 类型）
 //       ├── .pi-setup/    该环境的配置信息 (setup.toml + 模型快照)
-//       └── {win,mac,linux}/  各平台一键运行产物
+//       └── {win,mac,linux}/  各平台一键运行产物（pi → runpi*+.pi-agent，omp → runomp*+.omp-agent）
 
 import (
 	"bufio"
@@ -152,11 +153,16 @@ func parsePlatformsInput(input string, def []string) []string {
 	return out
 }
 
-func choosePlatforms(def []string) []string {
+func choosePlatforms(def []string, a AgentDef) []string {
 	fmt.Println("\n目标平台 (产物落在 <环境>\\ 平台子目录):")
 	for i, name := range targetOrder {
 		t := targets[name]
-		fmt.Printf("  %d) %-5s %-22s → <环境>\\%s\\\n", i+1, name, t.Desc, t.Dir)
+		ext := ".sh"
+		if t.Name == "win" {
+			ext = ".cmd"
+		}
+		fmt.Printf("  %d) %-5s %-8s → <环境>\\%s\\  (%s / %s)\n",
+			i+1, name, t.Desc, t.Dir, a.ScriptBase+ext, a.ScriptBase+"-loc"+ext)
 	}
 	d := platformsToInput(def)
 	if d == "" {
@@ -230,7 +236,7 @@ func doGenerate(myPisDir, envName string, chosen []Model, proj *Project) {
 	}
 	fmt.Printf("[向导] 配置信息已保存: %s（下次「打开环境」即可编辑）\n",
 		filepath.ToSlash(filepath.Join(setupDirName, setupFile)))
-	fmt.Println("[向导] 把 <环境>\\<平台>\\ 整个目录拷到目标机器，运行其中的 runpi 即可。")
+	fmt.Printf("[向导] 把 <环境>\\<平台>\\ 整个目录拷到目标机器，运行其中的 %s 即可。\n", agentDef(proj.Agent).ScriptBase)
 }
 
 // ensureLibrary 保证共享模型库可用；为空时引导生成示例
@@ -252,20 +258,38 @@ func ensureLibrary(myPisDir string) []Model {
 	return nil
 }
 
-func printEnvList(myPisDir string) []string {
-	envs := listEnvs(myPisDir)
+// chooseAgent 向导启动时的强制二选一：本次会话只管理一种 agent 类型的环境。
+// 不提供"两者都要"的选项；如需操作另一类型，退出后重新运行向导再选。
+func chooseAgent() string {
+	fmt.Println("\n选择要管理的 agent（二选一，本次会话固定）:")
+	for i, k := range agentOrder {
+		d := agentDefs[k]
+		fmt.Printf("  %d) %-9s 命令 %-4s 产物配置 %-10s (%s)\n",
+			i+1, d.Label, d.Cmd, d.AgentDirName, d.Package)
+	}
+	for {
+		n, err := strconv.Atoi(askOr("选择 [1]: ", "1"))
+		if err == nil && n >= 1 && n <= len(agentOrder) {
+			return agentOrder[n-1]
+		}
+		fmt.Println("  (无效序号，请重输)")
+	}
+}
+
+func printEnvList(myPisDir string, agent string) []string {
+	envs := listEnvs(myPisDir, agent)
 	if len(envs) == 0 {
-		fmt.Println("\n(还没有环境工程——主菜单选 1 新建)")
+		fmt.Printf("\n(还没有 %s 类型的环境工程——主菜单选 1 新建)\n", agentDef(agent).Label)
 		return nil
 	}
-	fmt.Println("\n环境工程:")
+	fmt.Printf("\n环境工程 (%s):\n", agentDef(agent).Label)
 	for i, e := range envs {
 		fmt.Printf("  %d) %s\n", i+1, e)
 	}
 	return envs
 }
 
-func flowNew(myPisDir string) {
+func flowNew(myPisDir string, agent string) {
 	name := askEnvName(myPisDir)
 	lib := ensureLibrary(myPisDir)
 	if len(lib) == 0 {
@@ -274,13 +298,14 @@ func flowNew(myPisDir string) {
 	}
 	chosen := chooseModels(lib)
 	def := chooseDefault(chosen)
-	platforms := choosePlatforms(nil)
-	proj := &Project{Name: name, Default: def.Full(), Platforms: platforms}
+	a := agentDef(agent)
+	platforms := choosePlatforms(nil, a)
+	proj := &Project{Agent: agent, Name: name, Default: def.Full(), Platforms: platforms}
 	doGenerate(myPisDir, name, chosen, proj)
 }
 
-func flowOpen(myPisDir string) {
-	envs := printEnvList(myPisDir)
+func flowOpen(myPisDir string, agent string) {
+	envs := printEnvList(myPisDir, agent)
 	if len(envs) == 0 {
 		return
 	}
@@ -306,6 +331,7 @@ func flowOpen(myPisDir string) {
 	}
 
 	fmt.Printf("\n环境 %s 的配置信息:\n", envName)
+	fmt.Printf("  agent 类型: %s（命令 %s）\n", agentDef(proj.Agent).Label, agentDef(proj.Agent).Cmd)
 	fmt.Printf("  缺省模型: %s\n", proj.Default)
 	fmt.Printf("  纳入模型: %s\n", strings.Join(proj.Models, ", "))
 	fmt.Printf("  目标平台: %s\n", strings.Join(proj.Platforms, ", "))
@@ -335,7 +361,7 @@ func flowOpen(myPisDir string) {
 	}
 
 	// 导入必须指定目标平台（回车沿用上次的选择）
-	platforms := choosePlatforms(proj.Platforms)
+	platforms := choosePlatforms(proj.Platforms, agentDef(proj.Agent))
 	proj.Platforms = platforms
 	doGenerate(myPisDir, envName, chosenModels, proj)
 }
@@ -344,19 +370,23 @@ func runWizard(myPisDir string) {
 	fmt.Println("════════════════════════════════════════════════")
 	fmt.Println(" pi_loc_env_wizard —— my-pis 统一管理向导")
 	fmt.Println("════════════════════════════════════════════════")
+	// 执行向导之初的二选一：只能 pi 或 oh-my-pi，本次会话固定
+	agent := chooseAgent()
+	a := agentDef(agent)
+	fmt.Printf("\n[向导] 本次会话只管理 %s 环境；如需另一类型，退出后重新运行向导再选。\n", a.Label)
 	for {
-		fmt.Printf("\nmy-pis 根目录: %s\n", filepath.ToSlash(myPisDir))
-		fmt.Println("  1) 新建环境 (my-pis 下创建一个 pi 启动工程)")
+		fmt.Printf("\nmy-pis 根目录: %s   agent: %s\n", filepath.ToSlash(myPisDir), a.Label)
+		fmt.Printf("  1) 新建环境 (my-pis 下创建一个 %s 启动工程)\n", a.Cmd)
 		fmt.Println("  2) 打开环境 (编辑已有工程并重新生成)")
 		fmt.Println("  3) 列出环境")
 		fmt.Println("  q) 退出")
 		switch strings.ToLower(askOr("选择 [1]: ", "1")) {
 		case "1":
-			flowNew(myPisDir)
+			flowNew(myPisDir, agent)
 		case "2":
-			flowOpen(myPisDir)
+			flowOpen(myPisDir, agent)
 		case "3":
-			printEnvList(myPisDir)
+			printEnvList(myPisDir, agent)
 		case "q", "quit":
 			return
 		}

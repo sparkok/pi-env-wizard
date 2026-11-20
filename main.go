@@ -1,6 +1,7 @@
 package main
 
-// pi_loc_env_wizard —— 以 my-pis 根目录统一管理多个 pi 启动环境。
+// pi_loc_env_wizard —— 以 my-pis 根目录统一管理多个 pi / oh-my-pi 启动环境。
+// 运行之初先二选一 agent 类型（pi / oh-my-pi），本次会话固定，只能二选一。
 // 用法: pi_loc_env_wizard [my-pis 目录]   （缺省为当前目录，不存在则自动创建）
 // 详见同目录 README.md
 
