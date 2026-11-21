@@ -79,7 +79,9 @@ func printLibrary(lib []Model) {
 	fmt.Println("\n共享模型库 (my-pis/models/model_*.toml):")
 	for i, m := range lib {
 		key := "无apiKey"
-		if m.APIKey != "" {
+		if m.APIKeyEnv {
+			key = "env:" + m.APIKey
+		} else if m.APIKey != "" {
 			key = "含apiKey"
 		}
 		fmt.Printf("  %d) %-20s %-28s %s [%s]\n", i+1, m.Full(), m.BaseURL, key, m.Name)

@@ -47,20 +47,38 @@ func envRoot(myPisDir, agent string) string {
 
 // Model 对应一份 model_*.toml
 type Model struct {
-	Provider      string
-	ID            string
-	Name          string
-	BaseURL       string
-	APIKey        string // 直接存实际值（明文）
-	API           string
-	Reasoning     bool
-	Input         []string // ["text"] / ["text","image"]
+	Provider   string
+	ID         string
+	Name       string
+	BaseURL    string
+	APIKey     string // APIKeyEnv=false 时是明文 key；=true 时是环境变量名
+	APIKeyEnv  bool   // apiKey 在 toml 里不带引号（裸词）→ 环境变量名
+	API        string
+	Reasoning  bool
+	Input      []string // ["text"] / ["text","image"]
 	ContextWindow int
-	MaxTokens     int
-	Source        string // 来源文件绝对路径
+	MaxTokens  int
+	Source     string // 来源文件绝对路径
 }
 
 func (m Model) Full() string { return m.Provider + "/" + m.ID }
+
+// validEnvVarName 环境变量名规则（与 pi 的 ENV_VAR_NAME_RE 一致）: [A-Za-z_][A-Za-z0-9_]*
+func validEnvVarName(s string) bool {
+	if s == "" {
+		return false
+	}
+	if !('A' <= s[0] && s[0] <= 'Z' || 'a' <= s[0] && s[0] <= 'z' || s[0] == '_') {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
 
 const (
 	modelsDirName = "models"    // my-pis 下的共享模型库
@@ -100,12 +118,14 @@ func loadModelLibrary(myPisDir string) []Model {
 			continue
 		}
 		m := parseTOML(data)
+		apiKey, keyIsBare := tStrKind(m, "apikey", "api_key", "key")
 		mm := Model{
 			Provider:      tStr(m, "provider"),
 			ID:            tStr(m, "id"),
 			Name:          tStr(m, "name"),
 			BaseURL:       tStr(m, "baseurl", "base_url", "url"),
-			APIKey:        tStr(m, "apikey", "api_key", "key"),
+			APIKey:        apiKey,
+			APIKeyEnv:     keyIsBare,
 			API:           tStr(m, "api"),
 			Reasoning:     tBool(m, "reasoning", "thinking"),
 			Input:         tArr(m, "input"),
@@ -115,6 +135,9 @@ func loadModelLibrary(myPisDir string) []Model {
 		if mm.Provider == "" || mm.ID == "" || mm.BaseURL == "" {
 			fmt.Fprintf(os.Stderr, "[向导] 警告: %s 缺少 provider/id/baseUrl，已跳过\n", f)
 			continue
+		}
+		if mm.APIKeyEnv && !validEnvVarName(mm.APIKey) {
+			fmt.Fprintf(os.Stderr, "[向导] 警告: %s 的 apiKey 不带引号，按环境变量名 %q 处理，但它不是合法变量名（规则 [A-Za-z_][A-Za-z0-9_]*）；请改掉名字或加引号写明文\n", f, mm.APIKey)
 		}
 		normalizeModel(&mm, f)
 		if mm.APIKey == "" {
@@ -177,12 +200,14 @@ func saveSetup(envDir string, p *Project) error {
 }
 
 // saveSnapshot 把本次生成所用的模型定义原样拷入 .pi-setup/models/，
-// 作为配置记录（工程自描述）；再生成时以共享库的当前内容为准，快照不回读
+// 作为配置记录（工程自描述）；再生成时以共享库的当前内容为准，快照不回读。
+// 同时清掉不在本次生成集合里的 model_*.toml（库文件改名/删除后的旧快照残留）
 func saveSnapshot(envDir string, chosen []Model) error {
 	dir := filepath.Join(envDir, setupDirName, modelsDirName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	keep := map[string]bool{}
 	for _, m := range chosen {
 		if m.Source == "" {
 			continue
@@ -191,8 +216,16 @@ func saveSnapshot(envDir string, chosen []Model) error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(dir, filepath.Base(m.Source)), data, 0o644); err != nil {
+		name := filepath.Base(m.Source)
+		keep[name] = true
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			return err
+		}
+	}
+	stale, _ := filepath.Glob(filepath.Join(dir, "model_*.toml"))
+	for _, f := range stale {
+		if !keep[filepath.Base(f)] {
+			os.Remove(f)
 		}
 	}
 	return nil
@@ -227,6 +260,10 @@ func listEnvs(myPisDir, agent string) []string {
 // 示例模型：共享模型库为空时可引导生成，让向导有可用起点
 const exampleModelTOML = `# model_minicpm5.toml —— 模型库示例（一个文件只放一个模型）
 # 文件名必须是 model_*.toml；所有字段见 pi_loc_env_wizard/README.md
+# apiKey 两种写法:
+#   apiKey = "xxxxxxxxxxxxx"     带引号  → 明文 key，原样写进生成的配置
+#   apiKey = OPEN_BMB_API_KEY    不带引号 → 环境变量名（须 [A-Za-z_][A-Za-z0-9_]*），
+#                                生成配置引用该变量，运行前需设置（如 Windows: setx OPEN_BMB_API_KEY "你的key"）
 provider = "openbmb"
 id = "MiniCPM5-15B-A2.5B"
 name = "MiniCPM5-15B"

@@ -2,7 +2,7 @@ package main
 
 // 极简 TOML 子集解析/渲染，只覆盖本项目用到的形态：
 //   key = value          顶层键值对（不支持 [节]）
-//   value: "字符串" / true|false / 整数 / ["s1","s2"] 单行字符串数组
+//   value: "字符串" / true|false / 整数 / ["s1","s2"] 单行字符串数组 / 裸词（见 bare）
 // 键统一转小写存取（本项目字段名大小写不敏感处理，如 baseUrl → baseurl）。
 
 import (
@@ -10,6 +10,11 @@ import (
 	"strconv"
 	"strings"
 )
+
+// bare 是不带引号的裸词值（严格 TOML 不允许这种值，属本向导的扩展约定）：
+// model_*.toml 里 apiKey 不带引号即表示环境变量名，如 apiKey = OPEN_BMB_API_KEY；
+// 其余字段仍应按标准 TOML 写法（字符串加引号）。
+type bare string
 
 // parseTOML 把数据解析成 map；解析不了的行直接跳过（容错优先）
 func parseTOML(data []byte) map[string]any {
@@ -86,18 +91,33 @@ func parseValue(v string) any {
 	if s, err := strconv.Unquote(v); err == nil {
 		return s
 	}
-	return strings.Trim(v, `"'`)
+	// 带引号开头（含单引号 literal string / 畸形未闭合）：剥引号按字符串处理
+	if v[0] == '"' || v[0] == '\'' {
+		return strings.Trim(v, `"'`)
+	}
+	// 不带引号的裸词（apiKey 约定 = 环境变量名）
+	return bare(v)
 }
 
 // --- 取值辅助（keys 依次尝试，都不在则返回零值） ---
 
 func tStr(m map[string]any, keys ...string) string {
+	v, _ := tStrKind(m, keys...)
+	return v
+}
+
+// tStrKind 取字符串值并区分来源: isBare=false 为引号字符串，isBare=true 为
+// 不带引号的裸词（model_*.toml 的 apiKey 约定: 裸词 = 环境变量名）
+func tStrKind(m map[string]any, keys ...string) (v string, isBare bool) {
 	for _, k := range keys {
-		if v, ok := m[k].(string); ok {
-			return v
+		switch t := m[k].(type) {
+		case string:
+			return t, false
+		case bare:
+			return string(t), true
 		}
 	}
-	return ""
+	return "", false
 }
 
 func tBool(m map[string]any, keys ...string) bool {

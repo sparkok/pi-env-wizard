@@ -50,11 +50,12 @@ var piKeys = []string{
 // --- pi: models.json / settings.json 生成（pi 只认 JSON） ---
 
 type provGroup struct {
-	Provider string
-	BaseURL  string
-	APIKey   string
-	API      string
-	Models   []Model
+	Provider  string
+	BaseURL   string
+	APIKey    string
+	APIKeyEnv bool
+	API       string
+	Models    []Model
 }
 
 func groupByProvider(models []Model) []provGroup {
@@ -68,7 +69,7 @@ func groupByProvider(models []Model) []provGroup {
 		idx[m.Provider] = len(groups)
 		groups = append(groups, provGroup{
 			Provider: m.Provider, BaseURL: m.BaseURL,
-			APIKey: m.APIKey, API: m.API, Models: []Model{m},
+			APIKey: m.APIKey, APIKeyEnv: m.APIKeyEnv, API: m.API, Models: []Model{m},
 		})
 	}
 	return groups
@@ -77,6 +78,47 @@ func groupByProvider(models []Model) []provGroup {
 func js(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// apiKeyEnvNames 本次生成中所有"apiKey 用环境变量"的变量名（去重，保持顺序）
+func apiKeyEnvNames(models []Model) []string {
+	seen := map[string]bool{}
+	var names []string
+	for _, m := range models {
+		if m.APIKeyEnv && m.APIKey != "" && !seen[m.APIKey] {
+			seen[m.APIKey] = true
+			names = append(names, m.APIKey)
+		}
+	}
+	return names
+}
+
+// envWarnCMD / envWarnSH 生成"缺环境变量"警告语句（输出到 stderr）。
+// apiKey 走环境变量时，pi 侧缺变量会把模型标记为不可用（报错清晰），
+// omp 侧则静默回退为字面量、实际请求才 401 —— 启动前提前提醒兜住这两种情形。
+// 变量名已按 [A-Za-z_][A-Za-z0-9_]* 校验，.cmd 里的这些行天然纯 ASCII。
+func envWarnCMD(names []string) string {
+	var b strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&b, "if not defined %s echo [WARN] env var %s not set: model auth will fail 1>&2\n", n, n)
+	}
+	return b.String()
+}
+
+func envWarnSH(names []string) string {
+	var b strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&b, "if [ -z \"${%s:-}\" ]; then echo \"[WARN] env var %s not set: model auth will fail\" >&2; fi\n", n, n)
+	}
+	return b.String()
+}
+
+// buildPIModelsJSON 里 pi 的 apiKey 值: 环境变量约定 "$NAME"（pi 支持 $VAR/${VAR} 插值），明文原样
+func piAPIKey(g provGroup) string {
+	if g.APIKeyEnv {
+		return "$" + g.APIKey
+	}
+	return g.APIKey
 }
 
 func buildPIModelsJSON(models []Model) []byte {
@@ -88,7 +130,7 @@ func buildPIModelsJSON(models []Model) []byte {
 		fmt.Fprintf(&b, "      \"name\": %s,\n", js(g.Provider))
 		fmt.Fprintf(&b, "      \"baseUrl\": %s,\n", js(g.BaseURL))
 		fmt.Fprintf(&b, "      \"api\": %s,\n", js(g.API))
-		fmt.Fprintf(&b, "      \"apiKey\": %s,\n", js(g.APIKey))
+		fmt.Fprintf(&b, "      \"apiKey\": %s,\n", js(piAPIKey(g)))
 		b.WriteString("      \"compat\": {\n        \"supportsDeveloperRole\": false\n      },\n")
 		b.WriteString("      \"models\": [\n")
 		for mi, m := range g.Models {
@@ -130,6 +172,8 @@ func buildPISettingsJSON(def Model) []byte {
 // --- oh-my-pi: models.yml / config.yml 生成（omp 只认 YAML） ---
 // models.yml 的 provider/models 字段与 pi 的 models.json 同义；
 // 缺省 cost 时 omp 按零费率处理，故不写。
+// apiKey 环境变量约定: omp 把整个值先按环境变量名查找、未命中回退为字面量，
+// 因此裸变量名（不带 $ 前缀）即引用；明文 key 原样输出。
 
 // yamlPlainOK 判断字符串能否作为 YAML plain scalar 直接输出
 // （plain 标量不能有前后空白、不能含 " #" 或 ": "、不能以 ':' 结尾、
@@ -265,7 +309,7 @@ func finishCMD(s string) []byte {
 	return []byte(out)
 }
 
-func renderRunCMD(a AgentDef, def Model, models []Model) []byte {
+func renderRunCMD(a AgentDef, def Model, models []Model, envNames []string) []byte {
 	var b strings.Builder
 	b.WriteString("@echo off\n")
 	b.WriteString("chcp 65001 >nul\n")
@@ -284,12 +328,16 @@ func renderRunCMD(a AgentDef, def Model, models []Model) []byte {
 	for _, k := range piKeys {
 		fmt.Fprintf(&b, "set \"%s=\"\n", k)
 	}
+	if len(envNames) > 0 {
+		b.WriteString("\nrem ---- Model auth env vars: set them system-wide (setx) or before launch ----\n")
+		b.WriteString(envWarnCMD(envNames))
+	}
 	fmt.Fprintf(&b, "\n%s --model %s --models \"%s\" %%*\n", a.Cmd, def.Full(), modelsFlagValue(a, models))
 	b.WriteString("\nendlocal\n")
 	return finishCMD(b.String())
 }
 
-func renderRunSH(a AgentDef, def Model, models []Model) []byte {
+func renderRunSH(a AgentDef, def Model, models []Model, envNames []string) []byte {
 	var b strings.Builder
 	b.WriteString("#!/usr/bin/env bash\n")
 	fmt.Fprintf(&b, "# 由 pi_loc_env_wizard 生成 —— 一键运行 %s (Linux / macOS / Git Bash)\n", a.Label)
@@ -300,6 +348,11 @@ func renderRunSH(a AgentDef, def Model, models []Model) []byte {
 	fmt.Fprintf(&b, "export PI_CODING_AGENT_DIR=\"$SCRIPT_DIR/%s\"\n\n", a.AgentDirName)
 	b.WriteString("# ---- 清除其他 provider 密钥（仅本进程，unset 是真删除） ----\n")
 	fmt.Fprintf(&b, "unset %s\n\n", strings.Join(piKeys, " "))
+	if len(envNames) > 0 {
+		b.WriteString("# ---- 模型鉴权环境变量提醒：缺变量时 pi 标记模型不可用、omp 请求时才报 401 ----\n")
+		b.WriteString(envWarnSH(envNames))
+		b.WriteString("\n")
+	}
 	fmt.Fprintf(&b, "exec %s --model %s --models \"%s\" \"$@\"\n",
 		a.Cmd, def.Full(), modelsFlagValue(a, models))
 	return []byte(b.String())
@@ -309,7 +362,7 @@ func renderRunSH(a AgentDef, def Model, models []Model) []byte {
 // 不预置 --model/--models，全部参数与子命令原样透传。
 // 适合 pi config / omp models / 安装扩展 / 列表类子命令等不能带预置参数的命令形态。
 
-func renderRunLocCMD(a AgentDef) []byte {
+func renderRunLocCMD(a AgentDef, envNames []string) []byte {
 	var b strings.Builder
 	b.WriteString("@echo off\n")
 	b.WriteString("chcp 65001 >nul\n")
@@ -328,12 +381,16 @@ func renderRunLocCMD(a AgentDef) []byte {
 	for _, k := range piKeys {
 		fmt.Fprintf(&b, "set \"%s=\"\n", k)
 	}
+	if len(envNames) > 0 {
+		b.WriteString("\nrem ---- Model auth env vars: set them system-wide (setx) or before launch ----\n")
+		b.WriteString(envWarnCMD(envNames))
+	}
 	fmt.Fprintf(&b, "\n%s %%*\n", a.Cmd)
 	b.WriteString("\nendlocal\n")
 	return finishCMD(b.String())
 }
 
-func renderRunLocSH(a AgentDef) []byte {
+func renderRunLocSH(a AgentDef, envNames []string) []byte {
 	var b strings.Builder
 	b.WriteString("#!/usr/bin/env bash\n")
 	fmt.Fprintf(&b, "# 由 pi_loc_env_wizard 生成 —— 本地隔离运行 %s (Linux / macOS / Git Bash)\n", a.Label)
@@ -345,11 +402,16 @@ func renderRunLocSH(a AgentDef) []byte {
 	fmt.Fprintf(&b, "export PI_CODING_AGENT_DIR=\"$SCRIPT_DIR/%s\"\n\n", a.AgentDirName)
 	b.WriteString("# ---- 清除其他 provider 密钥（仅本进程，unset 是真删除） ----\n")
 	fmt.Fprintf(&b, "unset %s\n\n", strings.Join(piKeys, " "))
+	if len(envNames) > 0 {
+		b.WriteString("# ---- 模型鉴权环境变量提醒：缺变量时 pi 标记模型不可用、omp 请求时才报 401 ----\n")
+		b.WriteString(envWarnSH(envNames))
+		b.WriteString("\n")
+	}
 	fmt.Fprintf(&b, "exec %s \"$@\"\n", a.Cmd)
 	return []byte(b.String())
 }
 
-func renderOutReadme(a AgentDef, def Model, t target) []byte {
+func renderOutReadme(a AgentDef, def Model, t target, envNames []string) []byte {
 	ext := ".sh"
 	if t.Name == "win" {
 		ext = ".cmd"
@@ -359,6 +421,12 @@ func renderOutReadme(a AgentDef, def Model, t target) []byte {
 	fmt.Fprintf(&b, "%s 隔离运行环境（目标平台: %s %s）\n", a.Label, t.Desc, mainScript)
 	fmt.Fprintf(&b, "=====================================\n\n")
 	fmt.Fprintf(&b, "缺省模型: %s\n可用模型: 见 %s 里的模型定义\n\n", def.Full(), a.AgentDirName)
+	if len(envNames) > 0 {
+		fmt.Fprintf(&b, "模型 apiKey 使用环境变量: %s\n", strings.Join(envNames, ", "))
+		b.WriteString("运行前需设置（缺失时 pi 会把模型标记为不可用；omp 会静默回退、实际请求才报 401）:\n")
+		b.WriteString("  Windows:       setx 变量名 \"你的key\"  （新开终端生效；当前窗口可用 set 变量名=你的key）\n")
+		b.WriteString("  Linux/macOS:   export 变量名=\"你的key\"\n\n")
+	}
 	fmt.Fprintf(&b, "用法: 把整个目录拷到目标机器任意位置。\n\n")
 	fmt.Fprintf(&b, "%-16s 一键运行: 预置缺省模型，其余参数原样透传\n", mainScript)
 	fmt.Fprintf(&b, "%-16s 纯隔离启动: 不预置模型，全部参数/子命令原样透传\n", locScript)
@@ -397,6 +465,7 @@ func generateAll(envDir string, models []Model, proj *Project) ([]string, error)
 		proj.Default = def.Full()
 	}
 	a := agentDef(proj.Agent)
+	envNames := apiKeyEnvNames(models)
 	var written []string
 	for _, p := range proj.Platforms {
 		t, ok := targets[p]
@@ -417,11 +486,11 @@ func generateAll(envDir string, models []Model, proj *Project) ([]string, error)
 			perm os.FileMode
 		}
 		if t.Name == "win" {
-			script, data = a.ScriptBase+".cmd", renderRunCMD(a, def, models)
-			locScript, locData = a.ScriptBase+"-loc.cmd", renderRunLocCMD(a)
+			script, data = a.ScriptBase+".cmd", renderRunCMD(a, def, models, envNames)
+			locScript, locData = a.ScriptBase+"-loc.cmd", renderRunLocCMD(a, envNames)
 		} else {
-			script, data, perm = a.ScriptBase+".sh", renderRunSH(a, def, models), 0o755
-			locScript, locData, locPerm = a.ScriptBase+"-loc.sh", renderRunLocSH(a), 0o755
+			script, data, perm = a.ScriptBase+".sh", renderRunSH(a, def, models, envNames), 0o755
+			locScript, locData, locPerm = a.ScriptBase+"-loc.sh", renderRunLocSH(a, envNames), 0o755
 		}
 		if a.Key == "omp" {
 			cfgWrites = append(cfgWrites,
@@ -462,7 +531,7 @@ func generateAll(envDir string, models []Model, proj *Project) ([]string, error)
 			name string
 			data []byte
 			perm os.FileMode
-		}{"README.txt", renderOutReadme(a, def, t), 0o644})
+		}{"README.txt", renderOutReadme(a, def, t, envNames), 0o644})
 		for _, w := range writes {
 			path := filepath.Join(outDir, w.name)
 			if err := os.WriteFile(path, w.data, w.perm); err != nil {

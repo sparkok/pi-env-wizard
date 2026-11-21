@@ -80,8 +80,21 @@ maxTokens = 8192
 
 `provider` / `id` / `baseUrl` 必填；`name` 缺省同 `id`；`api` 缺省 `openai-completions`；
 `reasoning` 缺省 false；`input` 缺省 `["text"]`（图多模态 `["text","image"]`）；
-`contextWindow` 缺省 128000；`maxTokens` 缺省 8192。`apiKey` 填明文实际值，本地服务可留空。
-**要接入其他模型，在 `models\` 下再增加一份 `model_*.toml` 即可**，向导里就能多选。
+`contextWindow` 缺省 128000；`maxTokens` 缺省 8192。**要接入其他模型，在 `models\` 下再增加一份 `model_*.toml` 即可**，向导里就能多选。
+
+### apiKey 两种写法（看引号）
+
+| toml 写法 | 含义 | 生成的配置 |
+|---|---|---|
+| `apiKey = "xxxxxxxxxxxxx"` | 带引号 → 明文 key，原样写入 | pi/omp 配置里直接是这串值 |
+| `apiKey = OPEN_BMB_API_KEY` | 不带引号 → **环境变量名**（须 `[A-Za-z_][A-Za-z0-9_]*`） | pi → `"apiKey": "$OPEN_BMB_API_KEY"`；omp → `apiKey: OPEN_BMB_API_KEY`（omp 按整值先查环境变量、未命中回退字面量） |
+
+用环境变量写法时运行前需设好变量，例如 Windows `setx OPEN_BMB_API_KEY "你的key"`（新开终端生效）、
+Linux/macOS `export OPEN_BMB_API_KEY="你的key"`。生成的 run 脚本启动时会检测变量并在缺失时打警告
+（输出到 stderr，不影响参数透传）；产物 README.txt 也注明所需变量。缺变量时 pi 会把模型标记为
+不可用（报错清晰），omp 会静默回退为字面量、实际请求才 401——所以别漏设。
+裸值是本向导解析器的扩展约定（严格 TOML 不允许），故 `models\`、`.pi\`、`.omp\` 不要用其他
+TOML 工具回写模型文件。本地无鉴权服务可留空：`apiKey = ""`。
 
 ## 生成的启动脚本（每个平台两个，任选）
 
@@ -95,4 +108,5 @@ pi / omp 产物差异: 配置为 `.pi-agent\{models.json,settings.json}`（JSON�
 omp 用逗号分隔的全名列表。`.cmd` 全文纯 ASCII（cmd 中途 `chcp 65001` 切码页会拆行解析，
 中文注释只放 `.sh` 与 README.txt）；模型 provider/id 请保持 ASCII。
 
-注意: 生成内容含明文 apiKey，`models\`、`.pi\`、`.omp\` 不要提交到公开仓库。
+注意: `apiKey` 用带引号写法时生成内容含明文密钥，`models\`、`.pi\`、`.omp\` 不要提交到公开仓库；
+环境变量写法（不带引号）生成的配置不含密钥，可放心提交。
