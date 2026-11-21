@@ -4,8 +4,8 @@ setlocal
 
 rem ============================================================
 rem  pi_loc_env_wizard 一键构建 (Windows)
-rem  产物: pi-loc-env-wizard.exe          Windows x86-64
-rem        pi-loc-env-wizard-linux-amd64  Linux x86-64 (交叉编译)
+rem  产物: pi-env.exe          Windows x86-64
+rem        pi-env-linux-amd64  Linux x86-64 (交叉编译)
 rem ============================================================
 
 cd /d "%~dp0"
@@ -30,17 +30,17 @@ echo [build] vet ...
 "%GO%" vet .
 if errorlevel 1 exit /b 1
 
-echo [build] pi-loc-env-wizard.exe ...
-"%GO%" build -o pi-loc-env-wizard.exe .
+echo [build] pi-env.exe ...
+"%GO%" build -o pi-env.exe .
 if errorlevel 1 exit /b 1
 
-echo [build] pi-loc-env-wizard-linux-amd64 ...
+echo [build] pi-env ...
 set "GOOS=linux"
 set "GOARCH=amd64"
-"%GO%" build -o pi-loc-env-wizard-linux-amd64 .
+"%GO%" build -o pi-env .
 set "GOOS="
 set "GOARCH="
 if errorlevel 1 exit /b 1
 
-echo [build] OK: %~dp0pi-loc-env-wizard.exe ^& pi-loc-env-wizard-linux-amd64
+echo [build] OK: %~dp0pi-env.exe ^& pi-env
 exit /b 0
