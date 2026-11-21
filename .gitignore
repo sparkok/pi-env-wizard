@@ -1,6 +1,7 @@
 /.pi/
 /.omp/
-/pi-loc-env-wizard-linux-amd64
-/pi-loc-env-wizard
-/pi-loc-env-wizard.exe
+/pi-env
+/pi-env.exe
+/pi-ui
+/pi-ui.exe
 /models/*.toml

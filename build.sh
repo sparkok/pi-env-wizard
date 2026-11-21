@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pi_loc_env_wizard 一键构建 (Linux / macOS / Git Bash)
-# 产物: pi-loc-env-wizard         本机平台
-#       pi-loc-env-wizard.exe     Windows x86-64 (交叉编译)
+# 产物: pi-env / pi-env.exe    向导 (本机平台 / Windows x86-64 交叉编译)
+#       pi-ui / pi-ui.exe      环境启动器 (本机平台 / Windows x86-64 交叉编译)
 set -e
 
 cd "$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -25,13 +25,20 @@ fi
 echo "[build] go: $GO"
 
 echo "[build] vet ..."
-"$GO" vet .
+"$GO" vet . ./cmd/pi-ui
 
-echo "[build] pi-loc-env-wizard ..."
-"$GO" build -o pi-loc-env-wizard .
-chmod +x pi-loc-env-wizard
+echo "[build] pi-env ..."
+"$GO" build -o pi-env .
+chmod +x pi-env
 
-echo "[build] pi-loc-env-wizard.exe ..."
-GOOS=windows GOARCH=amd64 "$GO" build -o pi-loc-env-wizard.exe .
+echo "[build] pi-env.exe ..."
+GOOS=windows GOARCH=amd64 "$GO" build -o pi-env.exe .
 
-echo "[build] OK: $(pwd)/pi-loc-env-wizard & pi-loc-env-wizard.exe"
+echo "[build] pi-ui ..."
+"$GO" build -o pi-ui ./cmd/pi-ui
+chmod +x pi-ui
+
+echo "[build] pi-ui.exe ..."
+GOOS=windows GOARCH=amd64 "$GO" build -o pi-ui.exe ./cmd/pi-ui
+
+echo "[build] OK: $(pwd)/pi-env & pi-env.exe & pi-ui & pi-ui.exe"

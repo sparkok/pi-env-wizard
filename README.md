@@ -24,12 +24,24 @@ npm i -g @oh-my-pi/pi-coding-agent          # oh-my-pi，命令为 omp（bun ins
 ## 使用
 
 ```bat
-build.cmd                     rem 构建: pi-loc-env-wizard.exe + pi-loc-env-wizard-linux-amd64
+build.cmd                     rem 构建: 向导 pi-env.exe + pi-env、启动器 pi-ui.exe + pi-ui
 pi-loc-env-wizard my-pis      rem 运行；目录不存在会自动创建
 ```
 
 主菜单: `1) 新建环境` `2) 打开环境`（可重选模型/平台后重新生成）`3) 列出环境` `q) 退出`。
 新建即: 输入环境名 → 从共享库选模型 → 选缺省模型 → 选平台 → 生成产物。
+
+## pi-ui —— 环境一键启动器
+
+build 会一起生成 `pi-ui.exe`（Windows）与 `pi-ui`（本机平台，Linux/macOS 下构建）。
+把 pi-ui 放到 my-pis 根目录（与 `.pi\` / `.omp\` 同级），命令行运行 `pi-ui`：
+
+- 启动时按当前系统选平台子目录: Windows → `win\`、macOS → `mac\`、Linux → `linux\`
+- 在 **exe 所在目录**下扫描 `.pi\<环境>\` 与 `.omp\<环境>\`，只列出已生成对应平台
+  产物（runpi / runomp）的环境；缺主脚本时退回 `*-loc` 纯隔离脚本
+- 输入序号即在所选环境的目录内直接执行该脚本（隔离配置 `.pi-agent\` / `.omp-agent\`
+  生效，stdio 全透传，交互 TUI 直接可用），退出码即脚本的退出码；`q` 退出
+- 列表同时展示 setup.toml 里记录的缺省模型（读不到则略过）
 
 ## 例子
 
