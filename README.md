@@ -8,8 +8,9 @@ oh-my-pi 的之前配置**（不读写全局 `~/.pi/agent`、`~/.omp/agent`，�
 退出无残留），在哪个目录启动就在哪个目录干活。
 
 向导启动之初先**二选一** agent 类型（`pi` 或 `oh-my-pi`），本次会话固定；环境分别归档在
-`my-pis\.pi\` 与 `my-pis\.omp\` 下。纯 Go 标准库实现，生成是纯静态的，与向导运行平台无关
-（可在 Linux 上生成 Windows 产物）。
+`my-pis\.pi\` 与 `my-pis\.omp\` 下。**共享模型库固定在 exe 所在目录的 `models\` 下**，
+与环境工程目录解耦：exe 拷到哪，模型库就带在哪；`my-pis` 参数只决定环境工程放哪。
+纯 Go 标准库实现，生成是纯静态的，与向导运行平台无关（可在 Linux 上生成 Windows 产物）。
 
 ## 前置条件
 
@@ -39,7 +40,7 @@ $ pi-loc-env-wizard my-pis        # my-pis 不存在会自动创建
 选择 agent: 2                     # oh-my-pi（命令 omp）
 主菜单选 1 新建环境
 环境名称: mini-15b
-共享库为空 → 自动生成示例 models/model_minicpm5.toml，把 apiKey 改成你的
+共享库为空 → 自动生成示例 exe旁 models/model_minicpm5.toml（apiKey 缺省引用环境变量 OPEN_BMB_API_KEY，可改成带引号明文或自己的变量名）
 选择模型: 1                       # openbmb/MiniCPM5-15B-A2.5B
 选择平台: 1                       # win
 ```
@@ -59,18 +60,23 @@ my-pis\.omp\mini-15b\win\
 把整个 `win\` 拷到 Windows 机器任意目录，运行 `runomp.cmd` 即进入交互 TUI，
 缺省模型 openbmb/MiniCPM5-15B-A2.5B；该目录之外的 omp / pi 一切照旧。
 
-## model_*.toml —— 共享模型库（一个文件一个模型，两类 agent 通用）
+## model_*.toml —— 共享模型库（exe 所在目录 models\，一个文件一个模型，两类 agent 通用）
 
-例 `models/model_minicpm5.toml`（向导在共享库为空时会自动生成此示例）：
+模型库永远在 **exe 所在目录**的 `models\` 下（不随 my-pis 参数或当前目录变化）。
+例 `models/model_minicpm5.toml`（向导在共享库为空时会自动生成此示例，缺省即环境变量写法）：
 
 ```toml
 # model_minicpm5.toml —— 模型库示例（一个文件只放一个模型）
 # 文件名必须是 model_*.toml；所有字段见 pi_loc_env_wizard/README.md
+# apiKey 两种写法（安全性由使用者自己控制）:
+#   apiKey = OPEN_BMB_API_KEY    不带引号 → 环境变量名（须 [A-Za-z_][A-Za-z0-9_]*），
+#                                生成配置引用该变量，运行前需设置（如 Windows: setx OPEN_BMB_API_KEY "你的key"）
+#   apiKey = "xxxxxxxxxxxxx"     带引号  → 明文 key，原样写进生成的配置
 provider = "openbmb"
 id = "MiniCPM5-15B-A2.5B"
 name = "MiniCPM5-15B"
 baseUrl = "https://api.modelbest.cn/v1"
-apiKey = "xxxxxxxxxxxxx"
+apiKey = OPEN_BMB_API_KEY
 api = "openai-completions"
 reasoning = true
 input = ["text"]
@@ -80,7 +86,7 @@ maxTokens = 8192
 
 `provider` / `id` / `baseUrl` 必填；`name` 缺省同 `id`；`api` 缺省 `openai-completions`；
 `reasoning` 缺省 false；`input` 缺省 `["text"]`（图多模态 `["text","image"]`）；
-`contextWindow` 缺省 128000；`maxTokens` 缺省 8192。**要接入其他模型，在 `models\` 下再增加一份 `model_*.toml` 即可**，向导里就能多选。
+`contextWindow` 缺省 128000；`maxTokens` 缺省 8192。**要接入其他模型，在 exe 旁的 `models\` 下再增加一份 `model_*.toml` 即可**，向导里就能多选。
 
 ### apiKey 两种写法（看引号）
 

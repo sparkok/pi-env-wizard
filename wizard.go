@@ -75,8 +75,8 @@ func parseSelection(s string, max int) []int {
 	return out
 }
 
-func printLibrary(lib []Model) {
-	fmt.Println("\n共享模型库 (my-pis/models/model_*.toml):")
+func printLibrary(modelsDir string, lib []Model) {
+	fmt.Printf("\n共享模型库 (%s, model_*.toml):\n", filepath.ToSlash(modelsDir))
 	for i, m := range lib {
 		key := "无apiKey"
 		if m.APIKeyEnv {
@@ -88,8 +88,8 @@ func printLibrary(lib []Model) {
 	}
 }
 
-func chooseModels(lib []Model) []Model {
-	printLibrary(lib)
+func chooseModels(modelsDir string, lib []Model) []Model {
+	printLibrary(modelsDir, lib)
 	for {
 		sel := parseSelection(ask("选择要纳入的模型序号(逗号/区间, 如 1,3-4): "), len(lib))
 		if len(sel) > 0 {
@@ -251,21 +251,21 @@ func doGenerate(myPisDir, envName string, chosen []Model, proj *Project) {
 	fmt.Printf("[向导] 把 <环境>\\<平台>\\ 整个目录拷到目标机器，运行其中的 %s 即可。\n", agentDef(proj.Agent).ScriptBase)
 }
 
-// ensureLibrary 保证共享模型库可用；为空时引导生成示例
-func ensureLibrary(myPisDir string) []Model {
-	lib := loadModelLibrary(myPisDir)
+// ensureLibrary 保证共享模型库可用；为空时引导生成示例（库固定在 exe 所在目录 models/ 下）
+func ensureLibrary(modelsDir string) []Model {
+	lib := loadModelLibrary(modelsDir)
 	if len(lib) > 0 {
 		return lib
 	}
-	fmt.Println("\nmy-pis/models/ 下没有可用模型（需要 model_*.toml，一个文件一个模型）。")
+	fmt.Printf("\n%s 下没有可用模型（需要 model_*.toml，一个文件一个模型）。\n", filepath.ToSlash(modelsDir))
 	if yesNo("生成示例 model_minicpm5.toml (openbmb/MiniCPM5-15B-A2.5B)? (Y/n): ", true) {
-		if err := writeExampleModel(myPisDir); err != nil {
+		if err := writeExampleModel(modelsDir); err != nil {
 			fmt.Fprintf(os.Stderr, "[向导] 错误: 无法写入示例: %v\n", err)
 			return nil
 		}
-		fmt.Printf("[向导] 已写入 %s，请按需编辑其中的 apiKey/baseUrl 后继续。\n",
-			filepath.ToSlash(filepath.Join(modelsDirName, "model_minicpm5.toml")))
-		return loadModelLibrary(myPisDir)
+		fmt.Printf("[向导] 已写入 %s，apiKey 缺省引用环境变量 OPEN_BMB_API_KEY（运行前请设置）；也可改成带引号的明文，安全性由你自己控制。\n",
+			filepath.ToSlash(filepath.Join(modelsDir, "model_minicpm5.toml")))
+		return loadModelLibrary(modelsDir)
 	}
 	return nil
 }
@@ -303,14 +303,14 @@ func printEnvList(myPisDir string, agent string) []string {
 	return envs
 }
 
-func flowNew(myPisDir string, agent string) {
+func flowNew(myPisDir, modelsDir, agent string) {
 	name := askEnvName(myPisDir, agent)
-	lib := ensureLibrary(myPisDir)
+	lib := ensureLibrary(modelsDir)
 	if len(lib) == 0 {
 		fmt.Println("[向导] 没有可用模型，返回主菜单。")
 		return
 	}
-	chosen := chooseModels(lib)
+	chosen := chooseModels(modelsDir, lib)
 	def := chooseDefault(chosen)
 	a := agentDef(agent)
 	platforms := choosePlatforms(nil, a)
@@ -318,7 +318,7 @@ func flowNew(myPisDir string, agent string) {
 	doGenerate(myPisDir, name, chosen, proj)
 }
 
-func flowOpen(myPisDir string, agent string) {
+func flowOpen(myPisDir, modelsDir, agent string) {
 	envs := printEnvList(myPisDir, agent)
 	if len(envs) == 0 {
 		return
@@ -338,9 +338,9 @@ func flowOpen(myPisDir string, agent string) {
 		fmt.Fprintf(os.Stderr, "[向导] 错误: 读取 %s 失败: %v\n", setupPath(envDir), err)
 		return
 	}
-	lib := loadModelLibrary(myPisDir)
+	lib := loadModelLibrary(modelsDir)
 	if len(lib) == 0 {
-		fmt.Println("[向导] my-pis/models/ 为空，无法解析环境定义。")
+		fmt.Printf("[向导] %s 为空，无法解析环境定义。\n", filepath.ToSlash(modelsDir))
 		return
 	}
 
@@ -364,7 +364,7 @@ func flowOpen(myPisDir string, agent string) {
 		fmt.Printf("  [警告] 以下引用在共享库 models/ 里已不存在: %s\n", strings.Join(missing, ", "))
 	}
 	if len(chosenModels) == 0 || yesNo("\n重新选择模型? (y/N): ", false) {
-		chosenModels = chooseModels(lib)
+		chosenModels = chooseModels(modelsDir, lib)
 	}
 	if len(chosenModels) == 0 {
 		fmt.Println("[向导] 没有模型，返回主菜单。")
@@ -380,7 +380,7 @@ func flowOpen(myPisDir string, agent string) {
 	doGenerate(myPisDir, envName, chosenModels, proj)
 }
 
-func runWizard(myPisDir string) {
+func runWizard(myPisDir, modelsDir string) {
 	fmt.Println("════════════════════════════════════════════════")
 	fmt.Println(" pi_loc_env_wizard —— my-pis 统一管理向导")
 	fmt.Println("════════════════════════════════════════════════")
@@ -391,15 +391,16 @@ func runWizard(myPisDir string) {
 	for {
 		fmt.Printf("\nmy-pis 根目录: %s   agent: %s\n", filepath.ToSlash(myPisDir), a.Label)
 		fmt.Printf("环境工程目录: %s\n", filepath.ToSlash(envRoot(myPisDir, agent)))
+		fmt.Printf("共享模型库: %s (exe 所在目录，与环境工程目录解耦)\n", filepath.ToSlash(modelsDir))
 		fmt.Printf("  1) 新建环境 (在 %s\\ 下创建一个 %s 启动工程)\n", a.EnvRootName, a.Cmd)
 		fmt.Println("  2) 打开环境 (编辑已有工程并重新生成)")
 		fmt.Println("  3) 列出环境")
 		fmt.Println("  q) 退出")
 		switch strings.ToLower(askOr("选择 [1]: ", "1")) {
 		case "1":
-			flowNew(myPisDir, agent)
+			flowNew(myPisDir, modelsDir, agent)
 		case "2":
-			flowOpen(myPisDir, agent)
+			flowOpen(myPisDir, modelsDir, agent)
 		case "3":
 			printEnvList(myPisDir, agent)
 		case "q", "quit":

@@ -1,6 +1,7 @@
 package main
 
-// 模型库（my-pis/models/model_*.toml，一个文件一个模型，两类 agent 共享）
+// 模型库（exe 所在目录/models/model_*.toml，一个文件一个模型，两类 agent 共享，
+// 与环境工程目录解耦：无论 my-pis 参数指向哪、从哪个目录运行，用的都是同一份库）
 // 与环境定义（my-pis/.pi/<name>/ 或 my-pis/.omp/<name>/ 下的 .pi-setup/setup.toml）
 
 import (
@@ -106,10 +107,10 @@ func normalizeModel(m *Model, src string) {
 	m.Source = src
 }
 
-// loadModelLibrary 扫描 <myPisDir>/models/model_*.toml（共享库，只认这个目录）
-func loadModelLibrary(myPisDir string) []Model {
+// loadModelLibrary 扫描 <exe所在目录>/models/model_*.toml（共享库，只认这个目录）
+func loadModelLibrary(modelsDir string) []Model {
 	var models []Model
-	files, _ := filepath.Glob(filepath.Join(myPisDir, modelsDirName, "model_*.toml"))
+	files, _ := filepath.Glob(filepath.Join(modelsDir, "model_*.toml"))
 	sort.Strings(files)
 	for _, f := range files {
 		data, err := os.ReadFile(f)
@@ -257,18 +258,20 @@ func listEnvs(myPisDir, agent string) []string {
 	return envs
 }
 
-// 示例模型：共享模型库为空时可引导生成，让向导有可用起点
+// 示例模型：共享模型库为空时可引导生成，让向导有可用起点。
+// apiKey 缺省用环境变量写法（生成配置不含明文密钥）；要写明文的用户自己改成带引号。
+// 注释里不放引号占位符样例，避免被误认成生效值（两种写法的完整说明见 README.md）
 const exampleModelTOML = `# model_minicpm5.toml —— 模型库示例（一个文件只放一个模型）
 # 文件名必须是 model_*.toml；所有字段见 pi_loc_env_wizard/README.md
-# apiKey 两种写法:
-#   apiKey = "xxxxxxxxxxxxx"     带引号  → 明文 key，原样写进生成的配置
-#   apiKey = OPEN_BMB_API_KEY    不带引号 → 环境变量名（须 [A-Za-z_][A-Za-z0-9_]*），
-#                                生成配置引用该变量，运行前需设置（如 Windows: setx OPEN_BMB_API_KEY "你的key"）
+# apiKey 两种写法（安全性由使用者自己控制）:
+#   不带引号 → 环境变量名（须 [A-Za-z_][A-Za-z0-9_]*），生成配置引用该变量，
+#              运行前需设置，如 Windows: setx OPEN_BMB_API_KEY "你的key"
+#   带引号   → 明文 key，原样写进生成的配置
 provider = "openbmb"
 id = "MiniCPM5-15B-A2.5B"
 name = "MiniCPM5-15B"
 baseUrl = "https://api.modelbest.cn/v1"
-apiKey = "xxxxxxxxxxxxx"
+apiKey = OPEN_BMB_API_KEY
 api = "openai-completions"
 reasoning = true
 input = ["text"]
@@ -276,10 +279,9 @@ contextWindow = 128000
 maxTokens = 8192
 `
 
-func writeExampleModel(myPisDir string) error {
-	dir := filepath.Join(myPisDir, modelsDirName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+func writeExampleModel(modelsDir string) error {
+	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "model_minicpm5.toml"), []byte(exampleModelTOML), 0o644)
+	return os.WriteFile(filepath.Join(modelsDir, "model_minicpm5.toml"), []byte(exampleModelTOML), 0o644)
 }
