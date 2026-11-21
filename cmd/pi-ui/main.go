@@ -5,7 +5,8 @@ package main
 //   1. 按当前系统选平台子目录: Windows → win\，macOS → mac\，Linux → linux\
 //   2. 在 exe 所在目录下扫描 .pi\<环境>\ 与 .omp\<环境>\，
 //      只列出已生成对应平台产物（runpi / runomp）的环境
-//   3. 输入序号直接执行该环境的启动脚本（配置钉在环境旁的 .pi-agent / .omp-agent）
+//   3. 输入序号直接执行该环境的启动脚本（配置钉在环境旁的 .pi-agent / .omp-agent；
+//      工作目录保持 pi-ui 的当前目录 = 项目目录，脚本自身从不 cd）
 // 纯 Go 标准库实现，与 pi_loc_env_wizard 生成的目录约定配套。
 
 import (
@@ -121,20 +122,19 @@ func uiRoot() string {
 	return filepath.Dir(exe)
 }
 
-// runScript 在脚本所在目录里执行启动脚本，返回退出码；stdio 全透传（交互 TUI 直接可用）
+// runScript 执行启动脚本，返回退出码；stdio 全透传（交互 TUI 直接可用）。
+// 不改工作目录：脚本自身从不 cd（配置用脚本旁的 .pi-agent / .omp-agent 钉住），
+// pi-ui 的当前目录就是项目目录 —— 与直接在命令行运行该脚本的行为完全一致。
 func runScript(script string) int {
-	dir := filepath.Dir(script)
 	cmd := exec.Command(script)
 	if runtime.GOOS == "windows" {
 		cmd = exec.Command("cmd", "/C", script)
 	}
-	cmd.Dir = dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err := cmd.Run()
 	// unix 下 exec 位可能被 zip 拷贝弄丢 → 退回 bash 解释执行
 	if runtime.GOOS != "windows" && err != nil && os.IsPermission(err) {
 		cmd = exec.Command("bash", script)
-		cmd.Dir = dir
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		err = cmd.Run()
 	}
@@ -175,8 +175,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	fmt.Printf("pi-ui —— pi / oh-my-pi 环境启动器（本机平台: %s → %s\\，根目录 %s）\n\n",
-		runtime.GOOS, plat, filepath.ToSlash(root))
+	cwd, _ := os.Getwd()
+	fmt.Printf("pi-ui —— pi / oh-my-pi 环境启动器（本机平台: %s → %s\\）\n", runtime.GOOS, plat)
+	fmt.Printf("环境根目录: %s", filepath.ToSlash(root))
+	if cwd != "" {
+		fmt.Printf("    项目目录(启动后的工作目录): %s", filepath.ToSlash(cwd))
+	}
+	fmt.Printf("\n\n")
 	fmt.Println("可启动的环境:")
 	for i, e := range envs {
 		def := setupDefault(e.script)
