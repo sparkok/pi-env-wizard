@@ -37,6 +37,24 @@ build 会一起生成 `pi-ui.exe`（Windows）与 `pi-ui`（本机平台，Linux
 把 pi-ui 放到 my-pis 根目录（与 `.pi\` / `.omp\` 同级），命令行运行 `pi-ui`：
 
 - 启动时按当前系统选平台子目录: Windows → `win\`、macOS → `mac\`、Linux → `linux\`
+- 启动时先加载 **exe 所在目录**的 `.env`（`KEY=VALUE` 一行一个），逐条设置进进程环境，
+  被启动的脚本自动继承——模型 toml 用 `apiKey = OPEN_BMB_API_KEY` 环境变量写法时，
+  把 key 写进 `.env` 即可，不用再 setx / export。写法: 空行与 `#` 注释、可选 `export`
+  前缀、值可加成对引号（含 `#` / 空格时用）；值原样使用不展开；加载成功只回显变量名
+  （值不回显，避免密钥进终端），格式错的行打警告跳过
+- **初始化资源 `resource\`（按操作系统分目录）**：pi / omp 内置 find / grep 工具依赖
+  `fd` 与 `rg`，找不到时会从 GitHub 下载到各自环境的 `.pi-agent\bin\`（环境间不共享，
+  每个新环境都要下）。在 pi-ui 旁建 `resource\`，按平台放子目录，里面放该平台要用的
+  工具文件（只认普通文件，不含子目录）：
+  `resource\win\fd.exe`、`resource\win\rg.exe`（linux / mac 为无扩展名的 `fd` / `rg`
+  且带可执行位）。pi-ui 启动时把**当前平台**的文件同步进每个可启动环境的隔离配置
+  目录（`<环境>\<平台>\.pi-agent\bin\` / `.omp-agent\bin\`）——pi / omp 最先查自带
+  缓存，就地复用不再联网下载；环境不经过 pi-ui 直接运行 runpi / runomp 也同样可用
+  （拷走即用）。同步幂等：目标缺失或大小不同才写，已是最新则零拷贝、不刷屏；
+  目录不存在时静默。fd / rg 只需准备一次：从任一已下载的环境拷
+  （如 `<环境>\win\.pi-agent\bin\fd.exe`）、`winget install sharkdp.fd` /
+  `winget install BurntSushi.ripgrep` 后取 exe、或 GitHub Releases 手动下载均可；
+  注意二进制要匹配目标机器架构（x86_64 / arm64 分开放不同 pi-ui 的 resource 下）
 - 在 **exe 所在目录**下扫描 `.pi\<环境>\` 与 `.omp\<环境>\`，只列出已生成对应平台
   产物（runpi / runomp）的环境；缺主脚本时退回 `*-loc` 纯隔离脚本
 - 输入序号即直接执行该脚本：**工作目录保持 pi-ui 的当前目录（项目目录）**，脚本从不

@@ -5,3 +5,5 @@
 /pi-ui
 /pi-ui.exe
 /models/*.toml
+/.env
+/resource/
